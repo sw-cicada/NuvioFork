@@ -1754,7 +1754,13 @@ internal fun MainAppContent(
                 if (AppFeaturePolicy.pluginsEnabled) {
                     entry<PluginsSettingsRoute> { route ->
                         SettingsDestination(route, navController) { onBack ->
-                            PluginsSettingsScreen(onBack = onBack)
+                            val openTest: (PlayerLaunch) -> Unit = { test ->
+                                val id = PlayerLaunchStore.put(test)
+                                navController.navigate(PlayerRoute(launchId = id, title = test.title))
+                            }
+                            CompositionLocalProvider(com.nuvio.app.features.plugins.LocalTestPlayer provides openTest) {
+                                PluginsSettingsScreen(onBack = onBack)
+                            }
                         }
                     }
                 }
