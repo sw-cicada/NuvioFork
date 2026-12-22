@@ -18,7 +18,7 @@ import kotlin.time.TimeSource
 private const val repo = "https://raw.githubusercontent.com/NuvioPlugin/All-in-One-Nuvio/3f09a6ff4360498895e622877af7a32212f75038"
 private val choices = listOf("MovieBox", "1Shows", "AnimePahe", "ShowBox", "Open film")
 private data class Sample(val name: String, val id: String, val season: Int? = null, val episode: Int? = null)
-private val titles = listOf(Sample("Sintel", "45745"), Sample("The Matrix", "603"),
+private val titles = listOf(Sample("Big Buck Bunny", "10378"), Sample("The Matrix", "603"),
     Sample("Breaking Bad S1 E1", "1396", 1, 1), Sample("Attack on Titan S1 E1", "1429", 1, 1))
 
 @Composable
@@ -31,10 +31,10 @@ internal fun ProviderLab(installed: List<PluginScraper>) {
     var status by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<PluginRuntimeResult>>(emptyList()) }
     val sample = titles[sampleIndex]
-    val type = if (sample.season == null) "movie" else "tv"
+    val type = if (sample.season == null) "movie" else "series"
     val slug = provider.lowercase()
     val providerId = "lab-$slug"
-    val custom = installed.firstOrNull { it.name == provider && it.enabled }
+    val custom = installed.firstOrNull { it.name == provider && it.enabled && provider !in choices }
     val options = (choices + installed.filter { it.enabled }.map { it.name }).distinct()
     val titleId = "lab:" + providerId + ":" + type + ":" + sample.id
     NuvioSectionLabel("Provider test")
@@ -63,13 +63,12 @@ internal fun ProviderLab(installed: List<PluginScraper>) {
                     try {
                         val found = withTimeout(35000L) {
                             if (provider == "Open film") listOf(
-                                PluginRuntimeResult("Sintel", url = "https://archive.org/download/Sintel/sintel-2048-stereo_512kb.mp4", size = "73.8 MB"),
-                                PluginRuntimeResult("Sintel", url = "https://archive.org/download/Sintel/sintel-2048-stereo.mp4", size = "269.6 MB"),
+                                PluginRuntimeResult("Big Buck Bunny", url = "https://archive.org/download/BigBuckBunny_328/BigBuckBunny_512kb.mp4", size = "41.3 MiB"),
                             ) else {
                                 val code = custom?.code ?: withContext(Dispatchers.Default) {
                                     httpGetText(repo + "/providers/" + slug + ".js")
                                 }
-                                PluginRuntime.executePlugin(code, sample.id, type, sample.season, sample.episode,
+                                PluginRuntime.executePlugin(code, sample.id, if (type == "series") "tv" else type, sample.season, sample.episode,
                                     custom?.id ?: providerId, respectSearchPause = false)
                             }
                         }
