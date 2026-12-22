@@ -135,7 +135,7 @@ android {
 
     buildTypes {
         getByName("debug") {
-            ndk { abiFilters.add("arm64-v8a") }
+            ndk { abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a")) }
         }
         getByName("release") {
             val minifyRelease = providers.gradleProperty("releaseMinifyEnabled")
