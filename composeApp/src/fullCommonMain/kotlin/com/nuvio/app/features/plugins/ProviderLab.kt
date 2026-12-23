@@ -10,6 +10,7 @@ import com.nuvio.app.core.ui.*
 import com.nuvio.app.features.addons.httpGetText
 import com.nuvio.app.features.downloads.DownloadsRepository
 import com.nuvio.app.features.player.PlayerLaunch
+import com.nuvio.app.features.plugins.runtime.PLUGIN_TIMEOUT_MS
 import com.nuvio.app.features.plugins.runtime.PluginRuntime
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.streams.toStreamItem
@@ -68,6 +69,13 @@ module.exports.getStreams = async function(...params) {
 })();
 """.trimIndent()
 
+private fun List<PluginScraper>.labSource(source: String): PluginScraper? =
+    firstOrNull { it.enabled && it.name.equals(source, ignoreCase = true) && it.code.isNotBlank() }
+
+internal fun labDistinct(rows: List<PluginRuntimeResult>) = rows.distinctBy {
+    Triple(it.url, it.headers.orEmpty(), it.clearKeys)
+}
+
 private suspend fun inspectSource(check: Check, installed: List<PluginScraper>, cache: MutableMap<String,String>): Finding {
     val sample = titles[check.index]
     val source = check.source
@@ -76,19 +84,21 @@ private suspend fun inspectSource(check: Check, installed: List<PluginScraper>, 
     var stage = "Load plugin"
     fun failed(reason: String) = Finding(check, "$stage • $reason • ${start.elapsedNow().inWholeMilliseconds} ms")
     try {
-        return withTimeout(35000L) {
+        return run {
             val control = source == "Open film"
             val found = if (control) listOf(
                 PluginRuntimeResult("Big Buck Bunny", url = "https://archive.org/download/BigBuckBunny_328/BigBuckBunny_512kb.mp4", size = "41.3 MiB")
             ) else {
-                val custom = installed.firstOrNull { it.enabled && it.name == source && source !in choices }
+                val custom = installed.labSource(source)
                 val code = custom?.code ?: cache.getOrPut(source) {
                     require(source in choices)
-                    httpGetText("$repo/providers/$slug.js")
+                    withTimeout(PLUGIN_TIMEOUT_MS) { httpGetText("$repo/providers/$slug.js") }
                 }
                 stage = "Search"
                 PluginRuntime.executePlugin(code + "\n;" + diagnostics, sample.id,
-                    if (sample.season == null) "movie" else "tv", sample.season, sample.episode,
+                    jsPluginMediaType(if (sample.season == null) "movie" else "tv",
+                        custom?.supportedTypes.orEmpty(), sample.season, sample.episode),
+                    sample.season, sample.episode,
                     custom?.id ?: "lab-$slug", respectSearchPause = false)
             }
             val elapsed = start.elapsedNow().inWholeMilliseconds
@@ -96,7 +106,7 @@ private suspend fun inspectSource(check: Check, installed: List<PluginScraper>, 
             val diagnostic = if (control) "Fixed sample" else found.lastOrNull { it.url == "lab:status" }?.title
                 ?.takeIf { it.matches(Regex("[a-zA-Z0-9 ,]{1,160}")) } ?: "Plugin or parser failed"
             val https = raw.filter { it.url.startsWith("https://", true) }
-            val links = https.distinctBy { it.url }
+            val links = labDistinct(https)
             val details = mutableListOf("$elapsed ms", diagnostic, "${links.size} HTTPS")
             if (raw.size > https.size) details += "${raw.size-https.size} excluded"
             if (https.size > links.size) details += "${https.size-links.size} duplicates"
@@ -107,11 +117,12 @@ private suspend fun inspectSource(check: Check, installed: List<PluginScraper>, 
             }
             stage = "File check"
             val first = links.firstOrNull { it.isFile() }
+                ?: links.firstOrNull { it.url.substringBefore('?').endsWith(".m3u8", true) }
             var usable = links
             if (first != null) {
                 val (note,reject) = checkLabFile(first)
                 details += note
-                if (reject) usable = links.filterNot { it.url == first.url }
+                if (reject) usable = links - first
             }
             Finding(check, details.joinToString(" • "), usable)
         }
@@ -133,7 +144,7 @@ internal fun ProviderLab(installed: List<PluginScraper>) {
     var report by rememberSaveable { mutableStateOf("") }
     val rows = remember { mutableStateListOf<Finding>() }
     val cache = remember { mutableMapOf<String,String>() }
-    val options = (choices + installed.filter { it.enabled }.map { it.name }).distinct()
+    val options = (choices + installed.filter { it.enabled }.map { it.name }).distinctBy { it.lowercase() }
     fun test(plan: List<Check>) {
         if (busy) return
         busy = true
@@ -159,13 +170,13 @@ internal fun ProviderLab(installed: List<PluginScraper>) {
     NuvioSectionLabel("Provider test V2")
     NuvioSurfaceCard {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Runs third-party searches and reads up to 64 KB from the first direct file per result set. Keep this screen open. No full video downloads.",style=MaterialTheme.typography.bodySmall)
+            Text("Runs third-party searches and checks one file or playlist per result set, up to 64 KB per request. Keep this screen open. No full video downloads.",style=MaterialTheme.typography.bodySmall)
             NuvioPrimaryButton(if (busy) "Stop tests" else "Run all tests") {
                 if (busy) active?.cancel() else test(batch)
             }
             if (status.isNotBlank()) Text(status)
             if (report.isNotBlank()) {
-                OutlinedButton(onClick = { share("Nuvio provider test V2\nSearch times include initial script loading. First direct file only. Playback unverified.\n" + report) }) {
+                OutlinedButton(onClick = { share("Nuvio provider test V2\nSearch times include initial script loading. First file or playlist only. Playback unverified.\n" + report) }) {
                     Text("Share report")
                 }
             }
@@ -193,11 +204,11 @@ private fun LabRow(row: Finding, installed: List<PluginScraper>, busy: Boolean, 
     val provider = row.check.source
     val sample = titles[row.check.index]
     val results = row.links
-    val providerId = "lab-" + provider.lowercase()
+    val custom = installed.labSource(provider)
+    val providerId = custom?.id ?: ("lab-" + provider.lowercase())
     val type = if (sample.season == null) "movie" else "series"
     val titleId = "lab:" + providerId + ":" + type + ":" + sample.id
-    val custom = installed.firstOrNull { it.name == provider && it.enabled && provider !in choices }
-    var expanded by remember(row) { mutableStateOf(false) }
+    var expanded by remember(row) { mutableStateOf(results.isNotEmpty()) }
     HorizontalDivider()
     TextButton(enabled = !busy && results.isNotEmpty(),onClick = { expanded = !expanded }) {
         Text("$provider • ${sample.name}" + if (results.isEmpty()) "" else if (expanded) " ▴" else " ▾")
