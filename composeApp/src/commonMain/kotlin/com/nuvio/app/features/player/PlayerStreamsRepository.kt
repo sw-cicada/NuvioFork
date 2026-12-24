@@ -12,6 +12,7 @@ import com.nuvio.app.features.plugins.PluginRepository
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.plugins.PluginsUiState
 import com.nuvio.app.features.servers.ServerStreams
+import com.nuvio.app.features.streams.BuiltInVideoSources
 import com.nuvio.app.features.streams.AddonStreamGroup
 import com.nuvio.app.features.streams.DeferredStreamBadges
 import com.nuvio.app.features.streams.InstalledStreamAddonTarget
@@ -272,7 +273,8 @@ object PlayerStreamsRepository {
 
         val debridSettings = DebridSettingsRepository.snapshot()
         val isNativeServerRequest = ServerStreams.isNativeRequest(videoId)
-        val serverSources = ServerStreams.sources(type, videoId, season, episode, forceRefresh, debridSettings)
+        val serverSources = ServerStreams.sources(type, videoId, season, episode, forceRefresh, debridSettings) +
+            BuiltInVideoSources.sources(type, videoId, forceRefresh)
         val preferredGroupIds = serverSources.filter { it.preferred }.mapTo(mutableSetOf()) { it.addonId }
         val installedAddons = if (isNativeServerRequest) emptyList() else AddonRepository.uiState.value.addons.enabledAddons()
         PlayerSettingsRepository.ensureLoaded()

@@ -37,6 +37,7 @@ internal class PlaybackAvailability(
         hasCompatiblePlaybackSource(addons, plugins, type, videoId) ||
             MetaDetailsRepository.findEmbeddedStreams(videoId).isNotEmpty() ||
             ServerStreams.canServe(type, videoId) ||
+            BuiltInVideoSources.supports(type, videoId) ||
             // Built-in sources are searched on play, so a title can play even with no addon installed.
             UsenetStreamSource.create(type, videoId, season = null, episode = null) != null
 
