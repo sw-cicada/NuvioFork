@@ -124,6 +124,10 @@ internal class AndroidDownloadScheduler(val context: Context) {
             lock(fileName).withLock {
                 if (store.get(fileName) == null) {
                     File(directory, "$fileName.part").delete()
+                    if (AdaptiveDownload.fromFile(fileName) != null) {
+                        File(directory, fileName).delete()
+                        OfflineSegments.remove(context, fileName)
+                    }
                     DownloadSubtitleStorage(File(directory, fileName).toURI().toString()).remove()
                 }
             }
@@ -169,6 +173,7 @@ internal class AndroidDownloadScheduler(val context: Context) {
                 }
             }
             val torrentSource = transfer.item.torrentSource
+            val adaptive = AdaptiveDownload.fromFile(fileName)
             val partial = when {
                 destination.isFile -> destination
                 torrentSource != null -> transferTorrentDownload(
@@ -179,6 +184,9 @@ internal class AndroidDownloadScheduler(val context: Context) {
                     onHeaders = onHeaders,
                     onProgress = onTransferProgress,
                 )
+                adaptive != null -> OfflineSegments.download(
+                    context, transfer.item, adaptive, directory, client, onTransferProgress,
+                )
                 else -> transferAndroidDownload(
                     item = transfer.item,
                     directory = directory,
@@ -188,12 +196,15 @@ internal class AndroidDownloadScheduler(val context: Context) {
                     onProgress = onTransferProgress,
                 )
             }
+            val offlineBytes = if (adaptive == null) null else withContext(Dispatchers.IO) {
+                OfflineSegments.size(context, fileName).also { check(it > 0L) { "Missing offline video" } }
+            }
             currentCoroutineContext().ensureActive()
             updateActive(transfer) { current ->
                 if (partial != destination && !partial.renameTo(destination)) {
                     throw IOException("Could not finalize the downloaded file")
                 }
-                val bytes = destination.length()
+                val bytes = offlineBytes ?: destination.length()
                 current.copy(item = current.item.copy(
                     status = DownloadStatus.Completed,
                     localFileUri = destination.toURI().toString(),

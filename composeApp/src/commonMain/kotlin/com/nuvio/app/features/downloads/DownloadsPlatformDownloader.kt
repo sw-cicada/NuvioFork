@@ -39,6 +39,8 @@ internal object DownloadTorrentStatsStore {
 }
 
 internal expect object DownloadsPlatformDownloader {
+    val supportsAdaptiveDownloads: Boolean
+
     fun start(
         request: DownloadPlatformRequest,
         onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,

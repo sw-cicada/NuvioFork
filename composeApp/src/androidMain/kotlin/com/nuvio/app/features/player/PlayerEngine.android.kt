@@ -21,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import com.nuvio.app.features.downloads.OfflineSegments
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -160,7 +161,7 @@ actual fun PlatformPlayerSurface(
         playbackMediaItemFromUrl(sourceUrl, sanitizePlaybackResponseHeaders(sourceResponseHeaders), normalizeStreamType(streamType))
             .localConfiguration?.mimeType == MimeTypes.APPLICATION_M3U8
     }
-    val requestedEngine = if (clearKeysNeedExoPlayer) {
+    val requestedEngine = if (clearKeysNeedExoPlayer || OfflineSegments.isOffline(sourceUrl)) {
         AndroidPlaybackEngine.ExoPlayer
     } else {
         playbackEngine ?: playerSettings.androidPlaybackEngine
@@ -261,6 +262,20 @@ private fun ExoPlayerSurface(
     val lifecycleOwner = LocalLifecycleOwner.current
     val latestOnSnapshot = rememberUpdatedState(onSnapshot)
     val latestOnError = rememberUpdatedState(onError)
+    // Key the state by file, so a second download cannot briefly play the previous item.
+    val offline = if (OfflineSegments.isOffline(sourceUrl)) {
+        var loaded by remember(sourceUrl) { mutableStateOf<OfflineSegments.Playback?>(null) }
+        LaunchedEffect(sourceUrl) {
+            try {
+                loaded = withContext(Dispatchers.IO) { OfflineSegments.open(context, sourceUrl) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                latestOnError.value("Cannot open this offline download.")
+            }
+        }
+        loaded ?: return
+    } else null
     val latestOnInitialPositionHandled = rememberUpdatedState(onInitialPositionHandled)
     val latestPlayWhenReady = rememberUpdatedState(playWhenReady)
     val coroutineScope = rememberCoroutineScope()
@@ -342,11 +357,11 @@ private fun ExoPlayerSurface(
 
     var resolvedMediaItem by remember(playerSourceKey, externalSubtitles) {
         mutableStateOf(
-            playbackMediaItemFromUrl(
+            (offline?.item ?: playbackMediaItemFromUrl(
                 url = sourceUrl,
                 responseHeaders = sanitizedSourceResponseHeaders,
                 streamType = normalizedStreamType,
-            ).buildUpon()
+            )).buildUpon()
                 .setMediaId(sourceUrl)
                 .apply {
                     val subtitleConfigs = startupSubtitleConfigurations(externalSubtitles)
@@ -358,7 +373,7 @@ private fun ExoPlayerSurface(
         )
     }
     val isLocalFileSource = remember(resolvedMediaItem) {
-        resolvedMediaItem.isLocalFileSource()
+        offline != null || resolvedMediaItem.isLocalFileSource()
     }
 
     val extractorsFactory = remember(sourceUrl) {
@@ -390,6 +405,12 @@ private fun ExoPlayerSurface(
         playerSettings.vodCacheSizeMode,
         playerSettings.vodCacheSizeMb,
     ) {
+        if (offline != null) {
+            return@remember SubtitleRoutingDataSourceFactory(
+                media = offline.factory,
+                subtitles = androidx.media3.datasource.FileDataSource.Factory(),
+            )
+        }
         val loopbackSource = isLoopbackPlaybackSource(sourceUrl)
         val upstream = PlatformPlaybackDataSourceFactory.create(
             context = context,
@@ -829,7 +850,7 @@ private fun ExoPlayerSurface(
                         error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED ||
                         error.cause?.toString()?.contains("UnrecognizedInputFormatException") == true
 
-                if (isSourceError && !stallSession.probeAttempted) {
+                if (offline == null && isSourceError && !stallSession.probeAttempted) {
                     stallSession.markMimeProbe()
                     coroutineScope.launch {
                         val probedMime = withContext(Dispatchers.IO) {

@@ -1409,6 +1409,11 @@ internal fun MainAppContent(
             val drawsUnderVerticalBar = currentRoute.drawsUnderVerticalBar(selectedTab)
             SharedTransitionLayout {
                 CompositionLocalProvider(
+                    com.nuvio.app.features.plugins.LocalTestPlayer provides { test: PlayerLaunch ->
+                        val launchId = PlayerLaunchStore.put(test)
+                        navController.navigate(PlayerRoute(launchId = launchId, title = test.title))
+                        Unit
+                    },
                     LocalPosterClickAnchor provides if (posterNavigationEnabled) posterNavigation::prepare else null,
                     LocalUseNativeNavigation provides useNativeNavigation,
                     LocalNativeNavigationBarHidden provides (currentRoute?.hidesNavigationBar == true),

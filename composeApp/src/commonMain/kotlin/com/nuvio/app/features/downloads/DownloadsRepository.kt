@@ -159,6 +159,13 @@ object DownloadsRepository {
             return DownloadEnqueueResult.UnsupportedFormat
         }
 
+        val adaptive = if (torrentSource == null) {
+            AdaptiveDownload.detect(sourceUrl, stream.streamType, stream.behaviorHints.proxyHeaders?.response)
+        } else null
+        if (adaptive != null && !DownloadsPlatformDownloader.supportsAdaptiveDownloads) {
+            return DownloadEnqueueResult.UnsupportedFormat
+        }
+
         val now = DownloadsClock.nowEpochMs()
         val logicalKey = buildLogicalKey(
             parentMetaId = parentMetaId,
@@ -187,7 +194,7 @@ object DownloadsRepository {
             sourceUrl = sourceUrl,
             sourceFileName = stream.behaviorHints.filename,
             downloadId = downloadId,
-        )
+        ).let { if (adaptive == null) it else it.substringBeforeLast('.') + adaptive.suffix }
 
         val item = DownloadItem(
             id = downloadId,
@@ -604,8 +611,6 @@ private fun String.fileExtensionFromUrl(): String? {
 private fun String.isSupportedDownloadUrl(): Boolean {
     val normalized = trim().lowercase()
     if (normalized.startsWith("magnet:")) return false
-    if (normalized.endsWith(".m3u8") || normalized.contains(".m3u8?")) return false
-    if (normalized.endsWith(".mpd") || normalized.contains(".mpd?")) return false
     if (normalized.endsWith(".torrent") || normalized.contains(".torrent?")) return false
     return normalized.startsWith("http://") || normalized.startsWith("https://")
 }
