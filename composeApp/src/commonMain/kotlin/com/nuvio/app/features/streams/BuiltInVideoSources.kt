@@ -15,7 +15,7 @@ internal interface BuiltInVideoProvider {
 }
 
 internal object BuiltInVideoSources {
-    private val providers = listOf<BuiltInVideoProvider>(BlenderFilms)
+    private val providers = listOf<BuiltInVideoProvider>(BlenderFilms, CommonsClassics)
 
     fun supports(type: String, videoId: String) = providers.any { it.matches(type, videoId) }
 
@@ -91,6 +91,35 @@ internal object BlenderFilms : BuiltInVideoProvider {
                 addonId = id, addonName = name, sourceName = name,
                 behaviorHints = StreamBehaviorHints(
                     filename = file.fileUrl.substringAfterLast('/'), videoSize = file.size,
+                ),
+            )
+        }
+    }
+}
+
+/** Reviewed editions only. Never choose an unrelated upload by title similarity. */
+internal object CommonsClassics : BuiltInVideoProvider {
+    override val id = "builtin:commons-classics"
+    override val name = "Wikimedia Commons"
+
+    // George A. Romero, Night of the Living Dead (1968), 95m53s.
+    // https://commons.wikimedia.org/wiki/File:Night_of_the_Living_Dead_(1968).webm
+    private const val original = "Night_of_the_Living_Dead_%281968%29.webm"
+    private const val base = "https://upload.wikimedia.org/wikipedia/commons/transcoded/2/24/$original/$original"
+    private val editions = listOf(240 to 183773262L, 480 to 528721638L, 1080 to 2059201981L)
+
+    override fun matches(type: String, videoId: String) = type == "movie" &&
+        videoId in setOf("tt0063350", "imdb:tt0063350", "tmdb:10331")
+
+    override suspend fun resolve(videoId: String, refresh: Boolean): List<StreamItem> {
+        if (!matches("movie", videoId)) return emptyList()
+        return editions.map { (height, bytes) ->
+            val label = "${height}p • ~${(bytes + 500000) / 1000000} MB"
+            StreamItem(
+                name = "$name ${height}p", title = label, description = label,
+                url = "$base.${height}p.vp9.webm", addonId = id, addonName = name, sourceName = name,
+                behaviorHints = StreamBehaviorHints(
+                    filename = "Night of the Living Dead (1968) ${height}p.webm", videoSize = bytes,
                 ),
             )
         }

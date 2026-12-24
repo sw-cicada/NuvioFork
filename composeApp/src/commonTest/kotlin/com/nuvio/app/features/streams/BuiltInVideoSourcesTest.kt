@@ -19,6 +19,9 @@ class BuiltInVideoSourcesTest {
         assertFalse(BuiltInVideoSources.supports("series", "tt1727587"))
         assertFalse(BuiltInVideoSources.supports("movie", "tt1727587:1:1"))
         assertFalse(BuiltInVideoSources.supports("movie", "tt0133093"))
+        assertTrue(BuiltInVideoSources.supports("movie", "tt0063350"))
+        assertTrue(BuiltInVideoSources.supports("movie", "tmdb:10331"))
+        assertFalse(BuiltInVideoSources.supports("series", "tt0063350"))
     }
 
     @Test fun keepsDistinctQualitiesWithMobileChoiceFirst() {
